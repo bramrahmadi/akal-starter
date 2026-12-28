@@ -35,7 +35,7 @@ Daripada memaksa model 1B lewat larangan prompt, pangkas frasa pembuka robotik (
      ```
    - **Via `llama-server` (`llama.cpp`)**:
      ```bash
-     llama-server -m akal-1b-v2-colab-q4_k_m.gguf --host 127.0.0.1 --port 8085 -c 2048 -t 4
+     llama-server -m akal-1b-v3-q4_k_m.gguf --host 127.0.0.1 --port 8085 -c 2048 -t 4
      ```
 
 2. **Sesuaikan Data Toko** di `whatsapp-cs/knowledge/*.md` (katalog, harga, FAQ, alamat).

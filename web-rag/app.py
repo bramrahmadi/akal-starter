@@ -31,7 +31,7 @@ INDEX_HTML_PATH = BASE_DIR / "index.html"
 SAMPLE_DOC_PATH = BASE_DIR / "contoh_dokumen" / "panduan_umkm.txt"
 
 CHAT_REPO = "akal-lm/Akal-1B-GGUF"
-CHAT_FILE = "akal-1b-q4_k_m.gguf"
+CHAT_FILE = "akal-1b-v3-q4_k_m.gguf"
 EMBED_REPO = "akal-lm/Akal-Embed-GGUF"
 EMBED_FILE = "akal-embed-indo-q4_k_m.gguf"
 

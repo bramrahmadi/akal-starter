@@ -11,7 +11,7 @@ Jika Anda tidak ingin menyentuh Terminal/Command Prompt sama sekali, gunakan apl
 3. Ketik **`akal-lm`** di kotak pencarian:
    - Pilih **`akal-lm/Akal-1B-GGUF`** untuk penggunaan umum.
    - Pilih **`akal-lm/Akal-Islamic-1B`** untuk tanya-jawab dasar keislaman.
-4. Di panel kanan, pilih file **`akal-1b-q4_k_m.gguf`** (~768 MB), lalu klik **Download**.
+4. Di panel kanan, pilih file **`akal-1b-v3-q4_k_m.gguf`** (~768 MB), lalu klik **Download**.
 5. Setelah selesai, pindah ke tab **Chat** (ikon gelembung pesan di kiri), klik **Select a model to load** di bagian atas, pilih **Akal-1B**, dan mulai mengobrol!
 
 ---

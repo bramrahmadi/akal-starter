@@ -1,4 +1,4 @@
-FROM ./akal-1b-q4_k_m.gguf
+FROM ./akal-1b-v3-q4_k_m.gguf
 
 TEMPLATE """<start_of_turn>user
 {{ .Prompt }}<end_of_turn>

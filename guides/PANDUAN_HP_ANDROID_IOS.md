@@ -16,7 +16,7 @@ Ingin mencoba AI lokal **Akal** langsung di HP tanpa internet dan tanpa koding? 
 3. Tekan tombol **+** (Tambah Model) → pilih **Add from Hugging Face**.
 4. Pada kolom pencarian, ketik salah satu nama berikut:
    - Untuk HP RAM 2–4 GB: `akal-lm/Akal-Nano-270M-GGUF` (pilih file `akal-nano-270m-q4_k_m.gguf`, ~240 MB)
-   - Untuk HP RAM 6 GB ke atas: `akal-lm/Akal-1B-GGUF` (pilih file `akal-1b-q4_k_m.gguf`, ~768 MB)
+   - Untuk HP RAM 6 GB ke atas: `akal-lm/Akal-1B-GGUF` (pilih file `akal-1b-v3-q4_k_m.gguf`, ~768 MB)
 5. Tekan tombol **Download** dan tunggu hingga selesai.
 
 ---
@@ -39,7 +39,7 @@ Ingin mencoba AI lokal **Akal** langsung di HP tanpa internet dan tanpa koding? 
 Ingin **Akal-1B** di HP memiliki gaya bahasa khusus atau memahami **data ringkas** milik Anda (misalnya jam buka toko, daftar harga, atau FAQ singkat)? Gunakan fitur **Pals** di PocketPal AI:
 
 1. Buka menu **Pals** di PocketPal AI, lalu tekan **+** untuk membuat asisten baru.
-2. Pilih model **Akal-1B** (`akal-1b-q4_k_m.gguf`) sebagai model utamanya.
+2. Pilih model **Akal-1B** (`akal-1b-v3-q4_k_m.gguf`) sebagai model utamanya.
 3. Pada pengaturan parameter (jika tersedia), atur:
    - **Temperature**: `0.2`
    - **Context Length**: `2048`

@@ -71,7 +71,7 @@ from llama_cpp import Llama
 
 # 1. Muat model embedding & chat
 embedder = Llama(model_path="akal-embed-indo-q4_k_m.gguf", embedding=True, n_ctx=512)
-llm = Llama(model_path="akal-1b-q4_k_m.gguf", n_ctx=2048)
+llm = Llama(model_path="akal-1b-v3-q4_k_m.gguf", n_ctx=2048)
 
 # 2. Index dokumen (gunakan prefix "passage: ")
 chunks = ["Potongan teks 1...", "Potongan teks 2..."]

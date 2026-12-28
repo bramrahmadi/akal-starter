@@ -20,7 +20,7 @@ CHOICE="${CHOICE:-1}"
 case "${CHOICE}" in
   1)
     MODEL_NAME="akal-1b"
-    FILE_NAME="akal-1b-q4_k_m.gguf"
+    FILE_NAME="akal-1b-v3-q4_k_m.gguf"
     HF_URL="https://huggingface.co/akal-lm/Akal-1B-GGUF/resolve/main/${FILE_NAME}"
     MODELFILE_SRC="${SCRIPT_DIR}/ollama/Modelfile.akal-1b"
     ;;

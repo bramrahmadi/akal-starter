@@ -22,7 +22,7 @@ if ([string]::IsNullOrWhiteSpace($Choice)) { $Choice = "1" }
 switch ($Choice) {
     "1" {
         $ModelName = "akal-1b"
-        $FileName = "akal-1b-q4_k_m.gguf"
+        $FileName = "akal-1b-v3-q4_k_m.gguf"
         $HfUrl = "https://huggingface.co/akal-lm/Akal-1B-GGUF/resolve/main/$FileName"
         $ModelfileSrc = Join-Path $ScriptDir "ollama\Modelfile.akal-1b"
     }
