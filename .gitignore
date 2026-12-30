@@ -14,3 +14,5 @@ mcu/c99_portable_example/*.bin
 # voice cloning output (profil suara pribadi)
 voice/voices/
 voice/recording/samples/
+voice/recording/ab/
+voice/hasil.wav
