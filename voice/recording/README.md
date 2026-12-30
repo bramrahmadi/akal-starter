@@ -11,8 +11,9 @@ bash recording/record_voice.sh             # rekam 01..04 ke recording/samples/
 bash recording/record_voice.sh --check     # cek durasi dan level tiap berkas
 ```
 
-Satu naskah satu berkas. Baca dengan tempo bicara biasa, jangan terlalu cepat, dan berhenti
-setelah kalimat terakhir. Tiap naskah sekitar 16 sampai 18 detik pada kecepatan normal.
+Satu naskah satu berkas. Tekan Enter untuk mulai, lalu Ctrl+C begitu selesai membaca; skrip
+menghentikan perekam saja, memotong hening, lalu lanjut menanyakan naskah berikutnya.
+Baca dengan tempo bicara biasa, jangan terlalu cepat, dan berhenti setelah kalimat terakhir. Tiap naskah sekitar 16 sampai 18 detik pada kecepatan normal.
 Pokka hanya mengambil sampai 10 detik pidato aktif paling bersih dari tiap berkas, jadi satu
 take yang bersih lebih penting daripada total durasi panjang.
 
