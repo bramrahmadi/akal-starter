@@ -106,8 +106,12 @@ for txt in "${texts[@]}"; do
   if ! ffprobe -v error -show_entries format=duration -of csv=p=0 "$tmp" 2>/dev/null | awk '{exit !($1 > 0.5)}'; then
     rm -f "$tmp" "$wav"; TMPWAV=""; echo "  !! rekaman kosong atau terlalu pendek, ulangi"; continue
   fi
-  # normalisasi ke mono 24 kHz wav, potong hening awal/akhir
-  ffmpeg -y -hide_banner -loglevel error -i "$tmp" -ac 1 -ar 24000 -af "silenceremove=start_periods=1:start_threshold=-45dB:stop_periods=1:stop_threshold=-45dB" "$wav"
+  # normalisasi ke mono 24 kHz wav, potong hening awal dan akhir saja.
+  # Jangan pakai stop_periods=1: itu memotong di hening PERTAMA di tengah kalimat
+  # (napas, koma) sehingga take 15 detik menyusut jadi 3-7 detik. areverse memotong dari ujung.
+  ffmpeg -y -hide_banner -loglevel error -i "$tmp" -ac 1 -ar 24000 \
+    -af "silenceremove=start_periods=1:start_threshold=-45dB:start_duration=0.1,areverse,silenceremove=start_periods=1:start_threshold=-45dB:start_duration=0.1,areverse" \
+    "$wav"
   rm -f "$tmp"; TMPWAV=""
   dur=$(ffprobe -v error -show_entries format=duration -of csv=p=0 "$wav" 2>/dev/null || echo 0)
   [ "$dur" = "N/A" ] && dur=0
