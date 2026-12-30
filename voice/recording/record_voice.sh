@@ -1,14 +1,16 @@
 #!/usr/bin/env bash
-# rekam_sample.sh - rekam 4 sampel suara untuk voice cloning Akal-Voice-ID (Pokka)
+# record_voice.sh - rekam 4 sampel suara untuk voice cloning Akal-Voice-ID (Pokka)
 # Pemakaian:
-#   bash recording/rekam_sample.sh              # rekam 4 sampel ke recording/samples/
-#   bash recording/rekam_sample.sh --check      # cek durasi/level berkas yang sudah ada
-#   bash recording/rekam_sample.sh --list       # lihat daftar sumber suara (perangkat input)
+#   bash recording/record_voice.sh                       # rekam untuk pembicara default (bram)
+#   AKAL_SPEAKER=aluna bash recording/record_voice.sh     # pembicara lain -> samples/aluna/
+#   bash recording/record_voice.sh --check               # cek durasi/level berkas yang sudah ada
+#   bash recording/record_voice.sh --list                # lihat daftar sumber suara (perangkat input)
 # Butuh: pw-record atau arecord (PipeWire/PulseAudio), ffmpeg.
 set -euo pipefail
 
 HERE="$(cd "$(dirname "$0")" && pwd)"
-OUT="$HERE/samples"
+SPEAKER="${AKAL_SPEAKER:-bram}"
+OUT="$HERE/samples/$SPEAKER"
 SRC="${AKAL_MIC:-}"          # override: AKAL_MIC=alsa_input.usb-... bash rekam_sample.sh
 LIMIT_SEC="${AKAL_MAX_SEC:-40}"   # batas atas satu take; Pokka memakai 10 dtk pidato aktif
 
@@ -37,7 +39,7 @@ if [ "${1:-}" = "--list" ]; then
   echo "Sumber suara yang terdeteksi:"; list_sources; exit 0
 fi
 if [ "${1:-}" = "--check" ]; then
-  echo "Pemeriksaan berkas di $OUT:"; check_files; exit $?
+  echo "Pemeriksaan berkas di $OUT (pembicara $SPEAKER):"; check_files; exit $?
 fi
 
 command -v ffmpeg >/dev/null 2>&1 || { echo "ffmpeg tidak ada di PATH"; exit 1; }
@@ -87,6 +89,7 @@ else
   echo "pw-record / arecord tidak ditemukan"; exit 1
 fi
 
+echo "Pembicara: $SPEAKER  ->  $OUT"
 echo "Rekaman memakai sumber: ${SRC:-default}"
 echo "Tekan Enter untuk mulai merekam, lalu Ctrl+C bila sudah selesai. Batas otomatis ${LIMIT_SEC} dtk."
 for txt in "${texts[@]}"; do
@@ -123,4 +126,4 @@ done
 echo
 echo "Selesai. Cek ulang dengan: bash $0 --check"
 echo "Lalu buat profil suara:"
-echo "  cd $(dirname "$HERE") && .venv/bin/python akal_voice_cli.py \"Tes suara.\" -v recording/samples/01-sapaan.wav --save-voice bram -o /tmp/tes_bram.wav"
+echo "  cd $(dirname "$HERE") && .venv/bin/python akal_voice_cli.py \"Tes suara.\" -v recording/samples/$SPEAKER/01-sapaan.wav --save-voice $SPEAKER -o /tmp/tes_$SPEAKER.wav"

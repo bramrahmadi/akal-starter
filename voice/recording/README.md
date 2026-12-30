@@ -1,21 +1,27 @@
 # Rekaman suara untuk voice cloning (Akal-Voice-ID)
 
-Panduan singkat membuat profil suara sendiri, dari merekam sampai profil `.npy` tersimpan.
+Panduan singkat membuat profil suara, dari merekam sampai profil `.npy` tersimpan.
+Naskahnya sama untuk semua pembicara; yang dibedakan hanya nama pembicara (`AKAL_SPEAKER`).
 
 ## 1. Rekam 4 naskah
 
 ```bash
 cd voice
-bash recording/record_voice.sh --list      # lihat mikrofon yang ada (default: webcam C310 mono)
-bash recording/record_voice.sh             # rekam 01..04 ke recording/samples/
-bash recording/record_voice.sh --check     # cek durasi dan level tiap berkas
+bash recording/record_voice.sh --list                  # lihat mikrofon (default: webcam C310 mono)
+bash recording/record_voice.sh                         # pembicara default -> recording/samples/bram/
+AKAL_SPEAKER=aluna bash recording/record_voice.sh      # pembicara lain  -> recording/samples/aluna/
+bash recording/record_voice.sh --check                 # cek bram
+AKAL_SPEAKER=aluna bash recording/record_voice.sh --check
 ```
 
-Satu naskah satu berkas. Tekan Enter untuk mulai, lalu Ctrl+C begitu selesai membaca; skrip
-menghentikan perekam saja, memotong hening, lalu lanjut menanyakan naskah berikutnya.
-Baca dengan tempo bicara biasa, jangan terlalu cepat, dan berhenti setelah kalimat terakhir. Tiap naskah sekitar 16 sampai 18 detik pada kecepatan normal.
-Pokka hanya mengambil sampai 10 detik pidato aktif paling bersih dari tiap berkas, jadi satu
-take yang bersih lebih penting daripada total durasi panjang.
+Satu naskah satu berkas, disimpan di `recording/samples/<pembicara>/01..04-*.wav`.
+Tekan Enter untuk mulai, lalu Ctrl+C begitu selesai membaca; skrip menghentikan perekam saja,
+memotong hening awal/akhir, lalu lanjut ke naskah berikutnya.
+
+Baca dengan tempo bicara biasa, jangan terlalu cepat, dan berhenti setelah kalimat terakhir.
+Tiap naskah sekitar 16 sampai 18 detik pada kecepatan normal. Pokka hanya mengambil sampai
+10 detik pidato aktif paling bersih dari tiap berkas, jadi satu take yang bersih lebih penting
+daripada total durasi panjang.
 
 Aturan mikrofon yang menentukan hasil kloning:
 
@@ -35,32 +41,45 @@ AKAL_MIC=alsa_input.pci-0000_00_1f.3.analog-stereo bash recording/record_voice.s
 
 ## 2. Buat profil suara
 
+Pakai `make_profile.py` (encode 10 detik pidato aktif, sama seperti `bram.npy`):
+
 ```bash
 cd voice
-.venv/bin/python akal_voice_cli.py "Halo, apa kabar? Ini tes suara hasil kloning." \
-  -v recording/samples/01-sapaan.wav --save-voice bram -o /tmp/tes_bram.wav
+.venv/bin/python recording/make_profile.py aluna recording/samples/aluna/01-sapaan.wav
+# atau tanpa path:
+.venv/bin/python recording/make_profile.py aluna --take 01-sapaan
 ```
 
-`--save-voice bram` menyimpan `voice/voices/bram.npy` (sekitar 8 KB). Setelah itu profil
-dipakai berulang dengan `-v bram`:
+`make_profile.py aluna ...` menyimpan `voice/voices/aluna.npy` (latent 125×32, ~15 KB).
+Pakai berulang dengan `-v aluna`:
 
 ```bash
-.venv/bin/python akal_voice_cli.py "Teks baru apa saja." -v bram -o hasil.wav
+.venv/bin/python akal_voice_cli.py "Teks baru apa saja." -v aluna -o hasil.wav
 ```
 
-CLI hanya menerima satu `-v` per panggilan, jadi pilih take yang paling bersih. Kalau
-ingin menggabung beberapa take, itu belum ada di CLI ini dan harus lewat `pokka` langsung
-(`tts.encode_voice()` menerima satu berkas audio).
+Untuk pemakaian temp/seed penuh (CLI Akal membatasi temp ke 0.35 dan mengunci seed):
+
+```bash
+.venv/bin/pokka -o hasil.wav --temp 0.25 --seed 470 -l id -v voices/aluna.npy "Teks..."
+```
 
 Lewat Web UI: `bash run_voice.sh` lalu buka `http://localhost:8010`, unggah salah satu
-berkas di panel unggah sampel untuk cloning. Profil lokal otomatis muncul di daftar suara.
+berkas sampel. Profil lokal otomatis muncul di daftar suara.
 
-## 3. Uji dengar
+## 3. Pilih take terbaik
 
-- Bandingkan hasilnya dengan rekaman asli di `recording/samples/`.
-- Coba `--temp 0.55` sampai `0.75`. Lebih rendah lebih datar, lebih tinggi lebih bervariasi.
-- Kalau suaranya terdengar seperti suara lain sama sekali, pakai berkas sampel lain, atau
-  ulangi rekaman dengan ruangan lebih senyap.
+Bandingkan beberapa take pada kalimat yang sama, lalu pilih dengan telinga (intonasi tanya,
+tempo, kejernihan). Contoh dari profil Bram: take `03-ekonomi` dipilih pemilik suara karena
+intonasi tanda tanya-nya paling jelas.
+
+```bash
+for t in 01-sapaan 02-angka 03-ekonomi 04-tanya; do
+  .venv/bin/python recording/make_profile.py aluna --take $t
+  cp voices/aluna.npy /tmp/aluna_$t.npy
+done
+# lalu synth kalimat uji dengan tiap npy, pilih yang paling mirip, simpan ulang:
+.venv/bin/python recording/make_profile.py aluna --take 03-ekonomi
+```
 
 ## Daftar naskah
 
@@ -73,6 +92,7 @@ berkas di panel unggah sampel untuk cloning. Profil lokal otomatis muncul di daf
 
 Semua naskah lolos `metrik.py --preset semiformal` (humanizer-indonesia versi 1.8.0):
 rerata panjang kalimat di pita 13 sampai 17 kata, simpangan baku minimal 6,4, tanpa em dash.
+Naskah netral gender: tidak ada kata seperti "saya laki-laki" atau sapaan bergender.
 
 ## Aturan singkat
 
