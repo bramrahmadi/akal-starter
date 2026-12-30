@@ -8,6 +8,7 @@ Berbasis Pokka Rust Runtime (Apache 2.0) + Indonesian/Islamic Text Normalizer
 import argparse
 import os
 import subprocess
+import tempfile
 import time
 from pathlib import Path
 from typing import Optional
@@ -17,6 +18,7 @@ import soundfile as sf
 from pokka import PokkaTTS
 
 from normalizer_id import normalize_indonesian_tts, segment_bilingual_tts
+from ssml_parser import has_ssml, parse_ssml
 
 
 AUDIO_EXTS = {".wav", ".ogg", ".oga", ".mp3", ".flac", ".m4a", ".opus"}
@@ -116,7 +118,13 @@ class AkalVoiceEngine:
             return wav_np[max(0, int(non_sil[0]) - pad_pre):min(len(wav_np), int(non_sil[-1]) + pad_post)]
         return wav_np
 
-    def _stitch_segments(self, chunks: list[np.ndarray], crossfade_ms: int = 35, pause_ms: int = 75) -> np.ndarray:
+    def _stitch_segments(
+        self,
+        chunks: list[np.ndarray],
+        crossfade_ms: int = 35,
+        pause_ms: int = 75,
+        pause_after: list[int] | None = None,
+    ) -> np.ndarray:
         if not chunks:
             return np.zeros(0, dtype=np.float32)
         trimmed = [self._trim_edges_soft(c) for c in chunks if len(c) > 0]
@@ -134,7 +142,6 @@ class AkalVoiceEngine:
             matched.append(seg * gain)
 
         fade_len = int(self.sample_rate * crossfade_ms / 1000.0)
-        pause = np.zeros(int(self.sample_rate * pause_ms / 1000.0), dtype=np.float32)
         parts = []
         for idx, seg in enumerate(matched):
             s = seg.astype(np.float32).copy()
@@ -145,8 +152,38 @@ class AkalVoiceEngine:
                     s[-fade_len:] *= np.linspace(1.0, 0.0, fade_len, dtype=np.float32)
             parts.append(s)
             if idx < len(matched) - 1:
-                parts.append(pause)
+                gap_ms = pause_after[idx] if (pause_after and idx < len(pause_after)) else pause_ms
+                if gap_ms > 0:
+                    parts.append(np.zeros(int(self.sample_rate * gap_ms / 1000.0), dtype=np.float32))
         return np.concatenate(parts)
+
+    def _apply_prosody_audio(self, wav_np: np.ndarray, rate: float = 1.0, volume_gain: float = 1.0) -> np.ndarray:
+        out = wav_np
+        if abs(rate - 1.0) > 0.03 and len(out) > int(0.15 * self.sample_rate):
+            atempo = float(np.clip(rate, 0.6, 1.6))
+            with tempfile.NamedTemporaryFile(suffix=".wav", delete=False) as fin, tempfile.NamedTemporaryFile(
+                suffix=".wav", delete=False
+            ) as fout:
+                in_p, out_p = fin.name, fout.name
+            try:
+                sf.write(in_p, out, self.sample_rate)
+                subprocess.run(
+                    ["ffmpeg", "-y", "-loglevel", "error", "-i", in_p, "-filter:a", f"atempo={atempo:.3f}", out_p],
+                    check=True,
+                )
+                stretched, _ = sf.read(out_p, dtype="float32")
+                if len(stretched) > 0:
+                    out = np.asarray(stretched, dtype=np.float32)
+            except Exception:
+                pass
+            finally:
+                for p in (in_p, out_p):
+                    if os.path.exists(p):
+                        os.remove(p)
+
+        if abs(volume_gain - 1.0) > 0.02:
+            out = np.clip(out * float(volume_gain), -0.98, 0.98).astype(np.float32)
+        return out
 
     def _generate_segment(self, seg_text: str, seg_lang: str, temp: float, resolved_voice) -> np.ndarray:
         word_count = max(1, len(seg_text.split()))
@@ -189,7 +226,38 @@ class AkalVoiceEngine:
             # Pin single speaker voice across both ID and AR segments (avoid AR defaulting to female preset)
             resolved_voice = "id"
 
-        if normalize and lang == "id" and bilingual_ar:
+        if has_ssml(text):
+            items = parse_ssml(text, default_lang=lang)
+            raw_chunks: list[np.ndarray] = []
+            pause_after: list[int] = []
+            clean_parts: list[str] = []
+            seg_temp = min(temp, 0.35) if bilingual_ar else temp
+
+            for item in items:
+                if item.kind == "break":
+                    if pause_after:
+                        pause_after[-1] += item.pause_ms
+                    continue
+                item_lang = item.lang or lang
+                if normalize and item_lang == "id" and bilingual_ar:
+                    sub_segs = segment_bilingual_tts(item.text)
+                elif normalize and item_lang == "id":
+                    sub_segs = [("id", normalize_indonesian_tts(item.text))]
+                else:
+                    sub_segs = [(item_lang, item.text)]
+
+                for sub_lang, sub_text in sub_segs:
+                    if not sub_text.strip():
+                        continue
+                    chunk = self._generate_segment(sub_text, sub_lang, seg_temp, resolved_voice)
+                    chunk = self._apply_prosody_audio(chunk, rate=item.rate, volume_gain=item.volume_gain)
+                    raw_chunks.append(chunk)
+                    pause_after.append(75)
+                    clean_parts.append(sub_text)
+
+            clean_text = " ".join(clean_parts).strip()
+            wav_np = self._trim_and_normalize(self._stitch_segments(raw_chunks, pause_after=pause_after))
+        elif normalize and lang == "id" and bilingual_ar:
             segments = segment_bilingual_tts(text)
             clean_text = " ".join(s for _, s in segments)
             seg_temp = min(temp, 0.35)
