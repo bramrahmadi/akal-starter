@@ -47,8 +47,48 @@ shopt -s nullglob
 texts=("$HERE"/0*.txt)
 [ ${#texts[@]} -gt 0 ] || { echo "Tidak ada berkas naskah 0*.txt di $HERE"; exit 1; }
 
+TMPWAV=""
+cleanup_tmp() { [ -n "$TMPWAV" ] && rm -f "$TMPWAV"; }
+trap cleanup_tmp EXIT
+# Ctrl+C di terminal ditangkap supaya bash tidak ikut mati; hanya pw-record yang dihentikan.
+trap ':' INT
+
+rec_pw() {
+  # Ctrl+C hanya diurus pw-record: ia berhenti, lalu kita proses berkasnya.
+  pw-record --format s16 --rate 48000 --channels 1 ${SRC:+--target "$SRC"} "$1" &
+  local pid=$!
+  # batas atas durasi; kirim INT ke pw-record saja
+  ( sleep "$LIMIT_SEC"; kill -INT "$pid" 2>/dev/null ) &
+  local lim=$!
+  wait "$pid" 2>/dev/null
+  local rc=$?
+  kill "$lim" 2>/dev/null
+  wait "$lim" 2>/dev/null
+  return $rc
+}
+
+rec_alsa() {
+  arecord -f S16_LE -r 48000 -c 1 ${SRC:+-D "$SRC"} "$1" &
+  local pid=$!
+  ( sleep "$LIMIT_SEC"; kill -INT "$pid" 2>/dev/null ) &
+  local lim=$!
+  wait "$pid" 2>/dev/null
+  local rc=$?
+  kill "$lim" 2>/dev/null
+  wait "$lim" 2>/dev/null
+  return $rc
+}
+
+if command -v pw-record >/dev/null 2>&1; then
+  REC=rec_pw
+elif command -v arecord >/dev/null 2>&1; then
+  REC=rec_alsa
+else
+  echo "pw-record / arecord tidak ditemukan"; exit 1
+fi
+
 echo "Rekaman memakai sumber: ${SRC:-default}"
-echo "Tekan Ctrl+C untuk berhenti. Ucapkan naskah yang tampil, berhenti saat berkas selesai direkam."
+echo "Tekan Enter untuk mulai merekam, lalu Ctrl+C bila sudah selesai. Batas otomatis ${LIMIT_SEC} dtk."
 for txt in "${texts[@]}"; do
   base=$(basename "$txt" .txt)
   wav="$OUT/$base.wav"
@@ -59,21 +99,16 @@ for txt in "${texts[@]}"; do
   read -r -p "Tekan Enter untuk mulai merekam $base (atau 's' untuk lewati): " ans
   [ "$ans" = "s" ] && continue
   tmp="$OUT/.$base.tmp.wav"
-  if command -v pw-record >/dev/null 2>&1; then
-    # 16 kHz mono, durasi dibatasi; Ctrl+C menghentikan lebih awal
-    timeout --signal=INT "$LIMIT_SEC" pw-record --format s16 --rate 48000 --channels 1 ${SRC:+--target "$SRC"} "$tmp" || true
-  elif command -v arecord >/dev/null 2>&1; then
-    timeout --signal=INT "$LIMIT_SEC" arecord -f S16_LE -r 48000 -c 1 -t raw ${SRC:+-D "$SRC"} "$tmp" || true
-  else
-    echo "pw-record / arecord tidak ditemukan"; exit 1
-  fi
-  # berkas kosong (dewasa ini: pw-record kadang tidak sempat menulis data)
-  if ! ffprobe -v error -show_entries format=duration -of csv=p=0 "$tmp" | awk '{exit !($1 > 0.5)}'; then
-    rm -f "$tmp" "$wav"; echo "  !! rekaman kosong atau terlalu pendek, ulangi"; continue
+  TMPWAV="$tmp"
+  rm -f "$tmp"
+  "$REC" "$tmp" || true
+  # berkas kosong? (pw-record kadang tidak sempat menulis data kalau terlalu cepat)
+  if ! ffprobe -v error -show_entries format=duration -of csv=p=0 "$tmp" 2>/dev/null | awk '{exit !($1 > 0.5)}'; then
+    rm -f "$tmp" "$wav"; TMPWAV=""; echo "  !! rekaman kosong atau terlalu pendek, ulangi"; continue
   fi
   # normalisasi ke mono 24 kHz wav, potong hening awal/akhir
   ffmpeg -y -hide_banner -loglevel error -i "$tmp" -ac 1 -ar 24000 -af "silenceremove=start_periods=1:start_threshold=-45dB:stop_periods=1:stop_threshold=-45dB" "$wav"
-  rm -f "$tmp"
+  rm -f "$tmp"; TMPWAV=""
   dur=$(ffprobe -v error -show_entries format=duration -of csv=p=0 "$wav" 2>/dev/null || echo 0)
   [ "$dur" = "N/A" ] && dur=0
   rms=$(ffmpeg -hide_banner -i "$wav" -af volumedetect -f null - 2>&1 | awk '/mean_volume/ {print $5}')
