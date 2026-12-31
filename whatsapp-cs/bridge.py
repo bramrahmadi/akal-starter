@@ -24,7 +24,7 @@ BRIDGE_PORT = int(os.environ.get("BRIDGE_PORT", "8090"))
 GOWA_BASE_URL = os.environ.get("GOWA_BASE_URL", "http://127.0.0.1:3001").rstrip("/")
 LLM_CHAT_URL = os.environ.get("LLM_CHAT_URL", "http://127.0.0.1:8085/v1/chat/completions")
 LLM_MODEL = os.environ.get("LLM_MODEL", "akal-1b")
-STORE_NAME = os.environ.get("STORE_NAME", "PT Nusantara Jaya Mandiri (NJM Store)")
+STORE_NAME = os.environ.get("STORE_NAME") or os.environ.get("AKAL_STORE_NAME") or "PT Nusantara Jaya Mandiri (NJM Store)"
 MAX_HISTORY_TURNS = 4
 
 logging.basicConfig(
@@ -84,11 +84,9 @@ def _extract_incoming(data: dict) -> tuple[str, str, str, str, bool]:
 
 
 def _clean_cs_reply(reply: str) -> str:
-    """Strip robotic RAG meta-prefixes so CS replies sound natural and human."""
+    """Strip robotic RAG meta-prefixes, placeholders, and format nicely for WhatsApp."""
     patterns = [
-        r"(?i)^(halo[!,.]?\s*)?berdasarkan\s+(informasi\s+)?(di\s+dalam\s+)?(referensi\s+toko|data\s+toko|catatan\s+internal|dokumen|data\s+yang\s+tersedia)[,:]?\s*",
-        r"(?i)^(halo[!,.]?\s*)?menurut\s+(informasi\s+)?(referensi\s+toko|catatan\s+internal|dokumen|data)[,:]?\s*",
-        r"(?i)^(halo[!,.]?\s*)?dari\s+(informasi\s+)?(referensi\s+toko|catatan\s+internal|dokumen)[,:]?\s*",
+        r"(?i)^(halo[!,.]?\s*)?(berdasarkan|merujuk\s+pada|menurut|dari)\s+(informasi\s+)?(di\s+dalam\s+)?(kebijakan\s+[^,.:]+\s+)?(referensi\s+toko|data\s+toko|catatan\s+internal|dokumen|data\s+yang\s+tersedia|di\s+atas)[,:]?\s*",
     ]
     cleaned = reply.strip()
     for pat in patterns:
@@ -99,38 +97,134 @@ def _clean_cs_reply(reply: str) -> str:
             if rest:
                 rest = rest[0].upper() + rest[1:]
             cleaned = f"{greeting} {rest}".strip() if greeting else rest
-    return cleaned
+    cleaned = re.sub(r"\[[^\]]{1,40}\]", "", cleaned).strip()
+    cleaned = re.sub(r"\*\*([^*]+)\*\*", r"*\1*", cleaned)
+    cleaned = re.sub(r"(?:^|\.\s+)(Harga Satuan|Paket Bundling[^:]*|Pilihan Warna|Ukuran[^:]*)\s*:\s*", r"\n\n*\1:*\n• ", cleaned)
+    cleaned = re.sub(r",\s+(?=(?:Gamis|Koko|Paket|Setelan|Tunik|Size\s+\w+)\b)", "\n• ", cleaned)
+    cleaned = re.sub(r"\n{3,}", "\n\n", cleaned).strip()
+    return cleaned or reply.strip()
+
+
+_GREETING_RE = re.compile(
+    r"^(?:tes|test|testing|halo|hello|hai|hi|hey|p|ping|permisi|punten|assalamu['’]?alaikum(?:\s+warahmatullahi\s+wabarakatuh)?|selamat\s+(?:pagi|siang|sore|malam))[\s!.,?]*$",
+    re.IGNORECASE,
+)
+_CLARIFY_RE = re.compile(
+    r"(?:belum\s+(?:pesan|order|beli)|cuma\s+(?:tanya|lihat|cek)|baru\s+(?:tanya|lihat)|salah\s+kirim|bukan\s+pesan)",
+    re.IGNORECASE,
+)
+_CLOSING_INTENT_RE = re.compile(
+    r"^(?:oke\s*bungkus|bungkus(?:\s*kak)?|fix(?:\s*order|\s*pesan)?|jadi\s*(?:beli|pesan|order)|mau\s*(?:pesan|order|beli)\s*(?:dong|kak)?|checkout|cara\s*(?:pesan|order)|format\s*order)[\s!.,?]*$",
+    re.IGNORECASE,
+)
+_ORDER_FORM_RE = re.compile(
+    r"(?=.*nama\s*(?:penerima)?\s*:)(?=.*(?:alamat|pesanan|metode\s*bayar)\s*:)",
+    re.IGNORECASE | re.DOTALL,
+)
+
+
+def _handle_order_form(clean_p: str, store_name: str) -> str:
+    def _field(pat: str) -> str:
+        m = re.search(pat, clean_p, re.IGNORECASE | re.MULTILINE)
+        return m.group(1).strip() if m else ""
+
+    nama = _field(r"nama(?:\s+penerima)?\s*[:\-]\s*(.+)")
+    hp = _field(r"(?:nomor\s*hp|no\.?\s*hp|wa)\s*[:\-]\s*(.+)")
+    alamat = _field(r"alamat(?:\s+lengkap)?\s*[:\-]\s*(.+)")
+    pesanan = _field(r"pesanan\s*[:\-]\s*(.+)")
+    bayar = _field(r"metode\s*bayar\s*[:\-]\s*(.+)")
+
+    has_size = bool(re.search(r"\b(?:xxl|xl|xs|[sml]|size\s*\d+|usia\s*\d+)\b", pesanan, re.IGNORECASE))
+    has_color = bool(re.search(r"\b(?:sage|mocca|navy|dusty|maroon|cream|terracotta|olive|hitam|putih|coklat|biru|hijau|merah)\b", pesanan, re.IGNORECASE))
+
+    lines = [f"Terima kasih Kak *{nama or 'Pelanggan'}*! Data pesanan di *{store_name}* sudah kami catat:"]
+    if pesanan:
+        lines.append(f"• *Pesanan*: {pesanan}")
+    if alamat:
+        lines.append(f"• *Alamat*: {alamat}")
+    if hp:
+        lines.append(f"• *No. HP*: {hp}")
+    if bayar:
+        lines.append(f"• *Pembayaran*: {bayar}")
+
+    missing = []
+    if not has_color:
+        missing.append("pilihan *warna*")
+    if not has_size:
+        missing.append("*ukuran* masing-masing")
+    if missing:
+        lines.append(f"\nSupaya langsung bisa kami siapkan, mohon info {' dan '.join(missing)} ya Kak!")
+    else:
+        lines.append("\nAdmin kami akan segera mengecek stok dan mengirimkan rincian totalnya ya Kak!")
+    return "\n".join(lines)
 
 
 def call_akal_cs_rag(prompt: str, history: list[dict[str, str]]) -> str:
-    docs = KB.search(prompt, top_k=4)
+    clean_p = (prompt or "").strip()
+    if _GREETING_RE.match(clean_p):
+        return (
+            f"Halo Kak! Selamat datang di *{STORE_NAME}*.\n"
+            "Ada produk, layanan, harga, atau ukuran yang sedang Kakak cari hari ini?"
+        )
+    if _CLARIFY_RE.search(clean_p) and len(clean_p) <= 80:
+        return (
+            "Baik Kak, santai saja 😊 Kakak belum melakukan pemesanan apa pun kok.\n"
+            "Silakan kalau mau tanya-tanya dulu soal produk, harga, atau promo yang tersedia!"
+        )
+    if _ORDER_FORM_RE.search(clean_p):
+        return _handle_order_form(clean_p, STORE_NAME)
+    if _CLOSING_INTENT_RE.match(clean_p):
+        return (
+            f"Siap Kak! Untuk memproses pesanan di *{STORE_NAME}*, silakan kirim data berikut ya:\n\n"
+            "1. *Nama Penerima*:\n"
+            "2. *No. HP Aktif*:\n"
+            "3. *Alamat Lengkap* (Kecamatan/Kota):\n"
+            "4. *Pesanan* (Nama Produk, Varian/Warna & Ukuran):\n"
+            "5. *Metode Bayar* (Transfer / QRIS / COD):"
+        )
+
+    docs = KB.search(prompt, top_k=3)
     context_text = "\n\n".join(d["text"] for d in docs)
 
     # Standard Akal-1B Positive System Prompt (no negative refusal traps)
     system_prompt = (
-        f"Kamu adalah CS ramah dari {STORE_NAME}. "
-        "Jawab pertanyaan pelanggan dalam Bahasa Indonesia yang jelas, ramah, dan langsung ke inti "
-        "menggunakan informasi pada REFERENSI TOKO yang diberikan. "
-        "Sebutkan nama produk beserta harganya jika pelanggan menanyakan produk atau jualan."
+        f"Kamu adalah admin CS WhatsApp yang ramah, hangat, dan jujur dari {STORE_NAME}. "
+        "Jawab pertanyaan pelanggan dalam Bahasa Indonesia yang rapi untuk WhatsApp: gunakan baris baru dan bullet (•) untuk daftar harga/varian, bukan satu paragraf panjang. "
+        "Gunakan HANYA angka, harga, bahan, dan syarat yang tertulis persis pada REFERENSI TOKO. "
+        "Akhiri dengan satu kalimat ramah yang menawarkan bantuan."
     )
 
-    messages = [{"role": "system", "content": system_prompt}]
-    for h in history[-(MAX_HISTORY_TURNS * 2) :]:
-        messages.append({"role": h["role"], "content": h["content"]})
+    prev_hint = ""
+    if history and len(clean_p.split()) <= 3:
+        last_u = next((h["content"] for h in reversed(history) if h.get("role") == "user"), "")
+        if last_u and not _GREETING_RE.match(last_u.strip()):
+            prev_hint = f"TOPIK SEBELUMNYA: {last_u[:120]}\n\n"
+
+    q_text = prompt[:1000]
+    if len(clean_p.split()) <= 5 and "?" not in clean_p:
+        q_text = (
+            f"Pelanggan menanyakan informasi produk/model tentang: '{clean_p}'. "
+            "Jelaskan pilihan yang tersedia di REFERENSI TOKO beserta detail dan harganya."
+        )
 
     user_with_context = (
         f"REFERENSI TOKO:\n{context_text}\n\n"
-        f"PERTANYAAN PELANGGAN:\n{prompt[:1000]}\n\n"
-        "JAWABAN CS:"
+        f"{prev_hint}"
+        f"PERTANYAAN PELANGGAN:\n{q_text}\n\n"
+        "BALASAN ADMIN CS:"
     )
-    messages.append({"role": "user", "content": user_with_context})
+    messages = [
+        {"role": "system", "content": system_prompt},
+        {"role": "user", "content": user_with_context},
+    ]
 
     body = json.dumps(
         {
             "model": LLM_MODEL,
             "messages": messages,
-            "temperature": 0.2,
-            "max_tokens": 350,
+            "temperature": 0.15,
+            "repeat_penalty": 1.08,
+            "max_tokens": 300,
             "stream": False,
         }
     ).encode("utf-8")
@@ -209,12 +303,14 @@ def _process_message(chat_jid: str, text: str, device_id: str) -> None:
     logger.info("Incoming WA [%s]: %s", chat_jid, text[:120])
     reply = call_akal_cs_rag(text, history=history)
 
-    with _USER_STATE_LOCK:
-        hist = _USER_HISTORY.setdefault(chat_jid, [])
-        hist.append({"role": "user", "content": text})
-        hist.append({"role": "assistant", "content": reply})
-        if len(hist) > MAX_HISTORY_TURNS * 2:
-            _USER_HISTORY[chat_jid] = hist[-(MAX_HISTORY_TURNS * 2) :]
+    is_canned_cs = bool(_GREETING_RE.match(text.strip())) or (_CLARIFY_RE.search(text.strip()) and len(text.strip()) <= 80)
+    if not is_canned_cs:
+        with _USER_STATE_LOCK:
+            hist = _USER_HISTORY.setdefault(chat_jid, [])
+            hist.append({"role": "user", "content": text})
+            hist.append({"role": "assistant", "content": reply})
+            if len(hist) > MAX_HISTORY_TURNS * 2:
+                _USER_HISTORY[chat_jid] = hist[-(MAX_HISTORY_TURNS * 2) :]
 
     _send_gowa_message(chat_jid, reply, device_id)
 
